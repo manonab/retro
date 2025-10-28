@@ -3,20 +3,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { supabase } from "@/lib/supabaseClient";
+import {getOrCreateCartId} from "@/lib/services/cart";
+import {CartItem, CartState} from "@/types/cart";
 
-export type CartItem = { product_id: string };
-
-type CartState = {
-  items: CartItem[];
-  add: (product_id: string) => Promise<void>;
-  remove: (product_id: string) => Promise<void>;
-  clear: () => Promise<void>;
-  count: () => number;
-  syncToServer: (opts?: {
-    mergeOnSync?: boolean;
-    clearLocalAfterSync?: boolean;
-  }) => Promise<void>;
-};
 
 function mergeUnique(a: CartItem[], b: CartItem[]): CartItem[] {
   const s = new Set<string>(a.map((x) => x.product_id));
@@ -30,34 +19,17 @@ async function getUser() {
   return data.user ?? null;
 }
 
-async function getOrCreateCartId(userId: string) {
-  const { data: existing, error: e1 } = await supabase
-    .from("carts")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (e1) throw e1;
-  if (existing?.id) return existing.id as string;
 
-  const { data: created, error: e2 } = await supabase
-    .from("carts")
-    .insert({ user_id: userId })
-    .select("id")
-    .single();
-  if (e2) throw e2;
-  return created.id as string;
-}
 
 export const useCart = create<CartState>()(
   persist(
     (set, get) => ({
       items: [],
       add: async (product_id: string) => {
-        set({ items: mergeUnique(get().items, [{ product_id }]) });
-        const user = await getUser();
+          set({ items: mergeUnique(get().items, [{ product_id }]) });
+          const user = await getUser();
         if (!user) return;
         const cartId = await getOrCreateCartId(user.id);
-
         const { error } = await supabase
           .from("cart_items")
           .upsert([{ cart_id: cartId, product_id }], {
@@ -68,10 +40,9 @@ export const useCart = create<CartState>()(
       },
 
       remove: async (product_id: string) => {
-        set({
+          set({
           items: get().items.filter((it) => it.product_id !== product_id),
         });
-
         const user = await getUser();
         if (!user) return;
         const cartId = await getOrCreateCartId(user.id);
@@ -84,8 +55,7 @@ export const useCart = create<CartState>()(
       },
 
       clear: async () => {
-        set({ items: [] });
-
+          set({ items: [] });
         const user = await getUser();
         if (!user) return;
         const cartId = await getOrCreateCartId(user.id);
@@ -104,7 +74,7 @@ export const useCart = create<CartState>()(
         clearLocalAfterSync = false,
       } = {}) => {
         const user = await getUser();
-        if (!user) return;
+        if (!user) return; // pas connecté => on ne fait rien
 
         const local = get().items;
         if (!mergeOnSync && local.length === 0) return;
@@ -120,7 +90,6 @@ export const useCart = create<CartState>()(
           if (e3) throw e3;
           desired = mergeUnique((serverItems ?? []) as CartItem[], local);
         }
-
         if (desired.length) {
           const rows = desired.map((it) => ({
             cart_id: cartId,
@@ -134,7 +103,6 @@ export const useCart = create<CartState>()(
             });
           if (upErr) throw upErr;
         }
-
         if (clearLocalAfterSync) {
           set({ items: [] });
         }

@@ -148,3 +148,14 @@ export type NewProductInput = {
   images?: File[];
   seller_id?: string;
 };
+
+export type ProductRow = {
+    id: string;
+    slug: string;
+    title: string;
+    price: number | null;
+    currency: string | null;
+    status?: ProductStatus;
+    product_images: { url: string | null; position: number | null }[] | null;
+};
+
